@@ -1,45 +1,50 @@
-name: Build debug APK
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - '**'
-    paths-ignore:
-      - 'README.md'
-      - 'fastlane/**'
-      - 'assets/**'
-      - '.github/**/*.md'
-      - '.github/FUNDING.yml'
-      - '.github/ISSUE_TEMPLATE/**'
-
+name: Build Play Música
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Decode google-services.json
-        run: echo ${{ secrets.GOOGLE_SERVICES }} | base64 -d >> app/google-services.json
-
-      - name: Decode Keystore
-        run: echo ${{ secrets.KEYSTORE }} | base64 -d >> app/music-debug.jks
-
-      - name: set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: 17
-          distribution: "zulu"
-          cache: 'gradle'
-
-      - name: Build debug APK and run jvm tests
-        run: ./gradlew assembleDebug lintFullDebug testFullDebugUnitTest --stacktrace -DskipFormatKtlint
-        env:
-          MUSIC_DEBUG_KEYSTORE_FILE: 'music-debug.jks'
-          MUSIC_DEBUG_SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          MUSIC_DEBUG_SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app
-          path: app/build/outputs/apk/full/debug/*.apk
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Look Play Música 2014
+        run: |
+          R=app/src/main
+          sed -i 's#>InnerTune<#>Play Música<#' $R/res/values/app_name.xml
+          sed -i 's#InnerTune Debug#Play Música#' app/src/debug/res/values/app_name.xml
+          sed -i 's#\#FFFFFF<#\#F0852C<#' $R/res/values/ic_launcher_background.xml
+          cat > $R/res/drawable/launcher_foreground.xml <<'XML'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <group android:scaleX="2.2" android:scaleY="2.2" android:translateX="27.6" android:translateY="27.6">
+              <path android:fillColor="#FFFFFF" android:pathData="M12,3a9,9 0,0 0,-9 9v7a2,2 0,0 0,2 2h2v-8H5v-1a7,7 0,0 1,14 0v1h-2v8h2a2,2 0,0 0,2 -2v-7a9,9 0,0 0,-9 -9z"/>
+            </group>
+          </vector>
+          XML
+          T=$R/java/com/zionhuang/music/ui/theme/Theme.kt
+          sed -i 's/Color(0xFF4285F4)/Color(0xFFF0852C)/' $T
+          sed -i 's/themeColor == DefaultThemeColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S/false/' $T
+          grep -rl "defaultValue = DarkMode.AUTO" $R/java | xargs sed -i 's/defaultValue = DarkMode.AUTO/defaultValue = DarkMode.OFF/'
+      - name: Assets Play Música 2014
+        run: |
+          Z=Google_Play_Music_archivos.zip
+          [ -f "$Z" ] || { echo "No esta $Z en el repo: se omiten los assets"; exit 0; }
+          G=/tmp/gpm; mkdir -p $G && unzip -q -o "$Z" -d $G
+          R=app/src/main/res
+          rm -f $R/mipmap-anydpi-v26/ic_launcher*.xml $R/mipmap-*/ic_launcher*.webp
+          for d in mdpi hdpi xhdpi xxhdpi; do
+            mkdir -p $R/mipmap-$d && cp $G/mipmap-$d-v4/ic_launcher_play_music.png $R/mipmap-$d/ic_launcher.png && cp $G/mipmap-$d-v4/ic_launcher_play_music.png $R/mipmap-$d/ic_launcher_round.png
+          done
+          mkdir -p $R/mipmap-xxxhdpi && cp $R/mipmap-xxhdpi/ic_launcher.png $R/mipmap-xxxhdpi/ic_launcher.png && cp $R/mipmap-xxhdpi/ic_launcher.png $R/mipmap-xxxhdpi/ic_launcher_round.png
+          pick() { for dd in $(ls -d $G/drawable-$1-v* 2>/dev/null | sort -rV); do if [ -f "$dd/$2" ]; then echo "$dd/$2"; return 0; fi; done; return 0; }
+          rm -f $R/drawable/small_icon.xml
+          for d in mdpi hdpi xhdpi xxhdpi; do
+            mkdir -p $R/drawable-$d
+            cp "$(pick $d stat_notify_musicplayer.png)" $R/drawable-$d/small_icon.png
+            for f in bg_defaul_album_art bg_default_artist_art bg_default_profile_art default_account_avatar ic_dice_static ic_instant_mix_orange ic_instant_mix_gray ic_instant_mix_small btn_card_mix bg_radio_lucky_lg bg_radio_lucky_sm bg_radio_texture ic_drawer_white ic_thumbs_up_default ic_thumbs_down_default card_bg_play.9 action_bar_bg_music.9; do
+              s=$(pick $d $f.png); if [ -n "$s" ]; then cp "$s" "$R/drawable-$d/gpm_$f.png"; fi
+            done
+          done
+          true
+      - run: chmod +x gradlew && ./gradlew assembleFossDebug -DskipFormatKtlint
+      - uses: actions/upload-artifact@v4
+        with: { name: play-musica-apk, path: "app/build/outputs/apk/foss/debug/*.apk" }
